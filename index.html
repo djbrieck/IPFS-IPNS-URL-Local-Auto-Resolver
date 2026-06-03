@@ -1,0 +1,108 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>IPFS/IPNS URL Local Auto-Resolver</title>
+<style>
+  body { font-family: sans-serif; max-width: 500px; margin: 40px auto; }
+  label { display: block; margin-top: 20px; font-weight: bold; }
+  input, button {
+    width: 100%; padding: 10px; margin-top: 8px; font-size: 16px;
+  }
+  button { margin-top: 25px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1>IPFS/IPNS URL Local Auto-Resolver</h1>
+
+<label for="cid">Paste CID, IPFS/IPNS name, or URL</label>
+<input id="cid" type="text"
+       placeholder="Paste anything: ipfs://bafy..., Qm..., k51..., dnslink, gateway URL..."
+       onkeydown="if(event.key==='Enter') launch()">
+
+<button onclick="launch()">Open</button>
+
+<p>An IPFS node/instance must be running locally on port 8080 for this resolver to work. <a href="https://docs.ipfs.tech/install/" target="_blank">Install IPFS Desktop or Kubo</a> to get this working.</p>
+
+<script>
+function launch() {
+  let input = document.getElementById("cid").value.trim();
+  if (!input) {
+    alert("Please paste a CID, IPNS name, or URL.");
+    return;
+  }
+
+  // Normalize obvious ipfs/ipns prefixes
+  input = input
+    .replace(/^ipfs:\/\//i, "")
+    .replace(/^ipns:\/\//i, "")
+    .replace(/^ipfs\//i, "")
+    .replace(/^ipns\//i, "");
+
+  let root = "";
+  let path = "";
+
+  // 1. Subdomain gateway: https://<CID>.ipfs.<gateway>/path
+  const subdomain = input.match(/^https?:\/\/([^\.]+)\.ipfs\.[^\/]+(\/.*)?$/i);
+  if (subdomain) {
+    root = subdomain[1];
+    path = subdomain[2] || "";
+  } else {
+    // 2. Full URL with /ipfs/ or /ipns/ in the path
+    const urlMatch = input.match(/^https?:\/\/[^\/]+\/(ipfs|ipns)\/([^?#]+)([?#].*)?$/i);
+    if (urlMatch) {
+      const proto = urlMatch[1].toLowerCase();
+      const rest = urlMatch[2];
+      const extra = urlMatch[3] || "";
+      root = rest.split("/")[0];
+      path = rest.substring(root.length) + extra;
+      // We already know the type here, but we'll still run auto-detect below;
+      // this just ensures root/path are clean.
+      input = root + path;
+    } else {
+      // 3. Plain CID/name with optional path
+      const match = input.match(/^([^\/]+)(\/.*)?$/);
+      if (!match) {
+        alert("Could not parse input.");
+        return;
+      }
+      root = match[1];
+      path = match[2] || "";
+    }
+  }
+
+  const rootPart = root;
+
+  // CIDv0 (Qm...) Base58btc
+  const cidv0 = /^Qm[1-9A-HJ-NP-Za-km-z]{44}$/;
+
+  // CIDv1 (bafy...) Base32
+  const cidv1 = /^baf[0-9a-z]{10,}$/i;
+
+  // IPNS keys (k51...) Base36-ish
+  const ipnsKey = /^k51[0-9a-z]{10,}$/i;
+
+  // DNSLink-style names (example.com, _dnslink.example.com)
+  const dnslink = /^[a-z0-9._-]+\.[a-z]{2,}$/i;
+
+  let type = null;
+
+  // Auto-detect type
+  if (cidv0.test(rootPart) || cidv1.test(rootPart)) {
+    type = "ipfs";
+  } else if (ipnsKey.test(rootPart) || dnslink.test(rootPart)) {
+    type = "ipns";
+  } else {
+    const choice = confirm("Cannot auto-detect. Treat as IPFS? (Cancel = IPNS)");
+    type = choice ? "ipfs" : "ipns";
+  }
+
+  const finalURL = "http://127.0.0.1:8080/" + type + "/" + rootPart + path;
+  window.location.href = finalURL;
+}
+</script>
+
+</body>
+</html>
